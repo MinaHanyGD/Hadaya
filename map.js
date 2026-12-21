@@ -5,7 +5,7 @@
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const VB = { w: 1000, h: 700 };
-  const ZORDER = ['1', '2', '3', '4', '6', '8', '9', '7', '5'];
+  const ZORDER = ['1', '2', '4', '5', '6'];
 
   // أسماء الشوارع الرئيسية (x,y بإحداثيات الخريطة 1000×700 ، r = زاوية الدوران)
   const MAIN_LABELS = [
@@ -153,6 +153,15 @@
       // أسماء شوارع صغيرة (بتظهر لما نقرّب)
       this.gStreets = el('g', { class: 'm-street-labels' }, s);
       (d.streets || []).forEach(st => { const e = el('text', { x: st.x, y: st.y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, this.gStreets); e.textContent = st.n; });
+      // شوارع مسجلة من غير إحداثيات دقيقة على الخريطة
+      if (d.unmappedStreets && d.unmappedStreets.length) {
+        const gl = el('g', { class: 'm-street-legend' }, s);
+        el('rect', { x: 55, y: 642, width: 890, height: 48, rx: 8, class: 'm-street-legend-bg' }, gl);
+        const title = el('text', { x: 500, y: 657, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'm-street-legend-title' }, gl);
+        title.textContent = 'شوارع مسجلة من غير موقع دقيق';
+        const names = el('text', { x: 500, y: 678, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'm-street-legend-names' }, gl);
+        names.textContent = d.unmappedStreets.join(' · ');
+      }
       // أرقام المناطق
       const gn = el('g', { class: 'm-zone-badges' }, s);
       ZORDER.forEach(z => {

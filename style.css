@@ -214,8 +214,10 @@ img.av{object-fit:cover;object-position:center;background:var(--surface)}
 .smap .m-road-case{fill:var(--m-road-case);stroke:var(--m-road-case);stroke-width:5;stroke-linejoin:round}
 .smap .m-road{fill:var(--m-road);stroke:var(--m-road);stroke-width:.8;stroke-linejoin:round}
 .smap .m-main-labels text{font-size:11px;font-weight:700;fill:var(--m-road-ink);paint-order:stroke;stroke:color-mix(in srgb,var(--m-road) 70%,transparent);stroke-width:2.2px;stroke-linejoin:round;letter-spacing:.2px;pointer-events:none}
-.smap .m-street-labels text{font-size:7.5px;font-weight:500;fill:var(--m-lbl);paint-order:stroke;stroke:var(--m-lbl-halo);stroke-width:2.4px;stroke-linejoin:round;pointer-events:none;opacity:0;transition:opacity .3s}
-.smap.zmid .m-street-labels text{opacity:.75}.smap.zin .m-street-labels text{opacity:1;font-size:6.6px}
+.smap .m-street-labels text{font-size:6.8px;font-weight:600;fill:var(--m-lbl);paint-order:stroke;stroke:var(--m-lbl-halo);stroke-width:2.4px;stroke-linejoin:round;pointer-events:none;opacity:1;transition:opacity .3s}
+.smap .m-street-legend-bg{fill:var(--surface);stroke:var(--m-lbl);stroke-width:.8;opacity:.96}
+.smap .m-street-legend-title{font-size:8px;font-weight:700;fill:var(--m-lbl)}
+.smap .m-street-legend-names{font-size:7px;font-weight:600;fill:var(--m-lbl)}
 .smap .m-zb .zb-bg{fill:var(--zc);stroke:var(--surface);stroke-width:2.4}
 .smap .m-zb .zb-t{fill:#fff;font-size:15px;font-weight:700}
 @media(prefers-color-scheme:dark){.smap .m-zb .zb-t{fill:#0b1b1a}}
