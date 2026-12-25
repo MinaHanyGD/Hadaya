@@ -60,7 +60,6 @@ async function pull() {
     Q.forEach(o => { if (o.t === 'gift') { if (o.v) GIFT[o.id] = { ts: o.ts, by: o.by }; else delete GIFT[o.id]; } });
     LS.set('eid.sh', { ATT, GIFT, CFGS, at: Date.now() });
     SS = 'ok'; LASTF = Date.now();
-    adoptGeo();
   } catch (e) { console.warn('pull', e); SS = SS === 'ok' ? 'ok' : 'err'; }
   finally { clearTimeout(tm); }
 }
@@ -85,17 +84,15 @@ function enqueue(op) {
 setInterval(() => { if (D && Q.length) flush(); }, 15000);
 addEventListener('online', () => { if (D) { flush(); refresh(true); } });
 
-/* ---------- ضبط الخريطة على إحداثيات حقيقية ---------- */
-function loadGeo() {
-  const g = LS.get('eid.geo', null);
-  const pts = [];
-  if (g?.pts) ANCHORS.forEach(a => { const p = g.pts[a.id]; if (p && isFinite(p.lat) && isFinite(p.lng)) pts.push({ x: a.x, y: a.y, lat: p.lat, lng: p.lng }); });
-  T = pts.length >= 3 ? Geo.fit(pts) : null; Geo.T = T;
-}
-function adoptGeo() {
-  const sg = CFGS.geo, lg = LS.get('eid.geo', null);
-  if (sg?.pts && (!lg || (sg.ts || 0) > (lg.ts || 0))) { LS.set('eid.geo', sg); loadGeo(); }
-}
+/* ---------- ضبط الخريطة (ثابت، مش محتاج أي ضبط يدوي) ----------
+   ٣ نقط مرجعية محسوبة من إحداثيات الكنيسة والشوارع المحيطة. */
+const GEO_REF = [
+  { x: 100, y: 100, lat: 30.0915428, lng: 31.2768447 },
+  { x: 900, y: 100, lat: 30.0886300, lng: 31.2843795 },
+  { x: 500, y: 650, lat: 30.0855872, lng: 31.2783064 },
+];
+function loadGeo() { T = Geo.fit(GEO_REF); Geo.T = T; }
+const inMap = p => p.x >= 0 && p.x <= SMap.VB.w && p.y >= 0 && p.y <= SMap.VB.h;
 const kll = k => (T && k.x != null) ? Geo.toLL(k.x, k.y) : null;
 function distOf(k) { const p = kll(k); return (p && ME) ? Geo.dist(ME.lat, ME.lng, p.lat, p.lng) : null; }
 const fmtD = m => m < 950 ? AR(Math.round(m / 10) * 10) + ' م' : AR((m / 1000).toFixed(1)) + ' كم';
@@ -160,6 +157,7 @@ function render(arg) {
   v.innerHTML = `<div class="page">${fn(arg)}</div>`;
   requestAnimationFrame(() => { $('.page', v)?.classList.add('in'); $$('.pbar i,.ring').forEach(e => e); });
   const after = { home: null, list: null, map: aMap, setup: aSetup }[PAGE]; after?.();
+  if (PAGE === 'map') locate(true);
   scrollTo(0, 0);
 }
 function banner() {
@@ -234,7 +232,7 @@ function pList(arg) {
   return `${banner()}<h2>${icon('list')} الكروت <span class="sub">(${AR(list.length)})</span></h2>
     <div class="tb"><input id="q" type="search" placeholder="ابحث بالاسم أو العنوان أو التليفون…" value="${esc(UI.q)}" aria-label="بحث">
       <select id="ff" aria-label="فلتر"><option value="all">كل الحالات</option><option value="left" ${UI.f === 'left' ? 'selected' : ''}>لسه ماتسلّمتش</option><option value="done" ${UI.f === 'done' ? 'selected' : ''}>اتسلّمت</option></select>
-      <select id="ss" aria-label="الترتيب"><option value="zone">ترتيب بالمناطق (الأقرب لبعض)</option><option value="near" ${UI.sort === 'near' ? 'selected' : ''}>الأقرب ليّا ${T ? '' : '(محتاج ضبط الخريطة)'}</option></select></div>
+      <select id="ss" aria-label="الترتيب"><option value="zone">ترتيب بالمناطق (الأقرب لبعض)</option><option value="near" ${UI.sort === 'near' ? 'selected' : ''}>الأقرب ليّا</option></select></div>
     ${chips}${body}`;
 }
 
@@ -258,74 +256,48 @@ function aMap() {
   };
   const chips = () => { const g = groups(pool()).filter(x => /\d/.test(x.z)); $('#mchips').innerHTML = `<button class="${zsel === 'all' ? 'on' : ''}" data-mz="all">الكل</button>` + g.map(({ z, list }) => `<button class="zd z${z} ${zsel === z ? 'on' : ''}" data-mz="${z}">منطقة ${z} <small>${AR(list.length)}</small></button>`).join(''); };
   const fit = () => { if (zsel === 'all') m.fitAll(); else m.fitPoints(pool().filter(k => zKey(k) === zsel && k.x != null), 55, 190); };
-  draw(); chips(); fit();
-  $('#mchips').onclick = e => { const b = e.target.closest('[data-mz]'); if (!b) return; zsel = UI.mapZone = b.dataset.mz; chips(); fit(); $('#mmini').replaceChildren(); };
+  let follow = true, warned = false;
+  const goMe = () => {
+    if (!ME) return false;
+    const p = Geo.toXY(ME.lat, ME.lng);
+    if (!inMap(p)) { if (!warned) { warned = true; toast('إنت دلوقتي برّه منطقة الخريطة'); } return false; }
+    m.setView({ x: p.x - 130, y: p.y - 91, w: 260, h: 182 }); return true;
+  };
+  draw(); chips(); fit(); if (follow && zsel === 'all') goMe();
+  // لو الخادم حرّك الخريطة بإيده نوقف المتابعة لحد ما يدوس زر موقعي
+  const stopFollow = () => { follow = false; };
+  host.addEventListener('wheel', stopFollow); host.addEventListener('pointermove', e => { if (e.buttons && m.moved) stopFollow(); });
+  $('#mchips').onclick = e => { const b = e.target.closest('[data-mz]'); if (!b) return; zsel = UI.mapZone = b.dataset.mz; stopFollow(); chips(); fit(); $('#mmini').replaceChildren(); };
   $('#mapbox').querySelector('.mctl').onclick = e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
-    ({ in: () => m.zoomBy(1.5), out: () => m.zoomBy(1 / 1.5), all: () => { zsel = 'all'; chips(); m.fitAll(); }, me: () => locate(true) }[b.dataset.m])();
+    ({ in: () => m.zoomBy(1.5), out: () => m.zoomBy(1 / 1.5), all: () => { stopFollow(); zsel = 'all'; chips(); m.fitAll(); }, me: () => { follow = true; warned = false; locate(true); goMe(); } }[b.dataset.m])();
   };
-  m.onMe = () => m.setMe(ME && T ? Geo.toXY(ME.lat, ME.lng) : null, { acc: ME?.acc });
+  m.onMe = () => { m.setMe(ME ? Geo.toXY(ME.lat, ME.lng) : null, { acc: ME?.acc }); if (follow) goMe(); };
   m.redraw = draw;
   function openMini(k) {
     $$('.pin.sel', host).forEach(p => p.classList.remove('sel')); m.pins.get(k.id)?.classList.add('sel');
     $('#mmini').innerHTML = `<div class="card mini">${kidAvatar(k, `z${zKey(k)}`)}<div><h4>${esc(k.name)}</h4><small>${esc(zName(zKey(k)))} · ${esc(cleanAddr(k))}</small></div><button class="b pri sm" data-act="detail" data-id="${k.id}">تفاصيل</button></div>`;
-    m.fitPoints([k], 90, 230);
+    stopFollow(); m.fitPoints([k], 90, 230);
   }
 }
 
 /* ---------- الإعدادات + ضبط الخريطة ---------- */
 function pSetup() {
-  const g = LS.get('eid.geo', null), pts = g?.pts || {};
-  const rows = ANCHORS.map((a, i) => { const p = pts[a.id]; return `<div class="card crow ${p ? 'ok' : ''}" data-a="${a.id}"><span class="n">${i + 1}</span><p>${esc(a.name)}</p>
-    <div class="in"><input inputmode="decimal" dir="ltr" placeholder="مثال: 30.0912, 31.2845" value="${p ? p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) : ''}" aria-label="إحداثيات النقطة ${i + 1}">
-    <a class="b sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.q)}">${icon('ext')} دوّر عليها في جوجل ماب</a>
-    <button class="b sm" data-act="here" data-a="${a.id}">${icon('locate')} أنا واقف هنا</button></div></div>`; }).join('');
   return `<h2>${icon('settings')} الإعدادات</h2>
   <div class="card" style="padding:16px 20px;margin-bottom:16px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
     <span class="pill ${SS === 'ok' ? 'ok' : SS === 'err' ? 'bad' : 'wait'}">${SS === 'ok' ? '● متصل بجوجل شيت' : SS === 'err' ? '● مفيش اتصال' : '● غير مربوط'}</span>
-    <span class="pill ${T ? 'ok' : 'wait'}">${T ? '● الخريطة مضبوطة (دقة ~' + AR(Math.round(T.rms)) + ' م)' : '● الخريطة لسه مش مضبوطة'}</span>
     ${Q.length ? `<span class="pill wait">${AR(Q.length)} تسجيل مستني يتبعت</span>` : ''}
     <label style="display:inline-flex;gap:8px;align-items:center;margin-inline-start:auto;font-size:14px"><input type="checkbox" id="showall" ${UI.showAll ? 'checked' : ''}> عرض كل الأطفال (مش بس اللي حضر)</label>
-  </div>
-  <div class="twocol">
-    <div>
-      <h2 style="margin-top:0">${icon('locate')} ضبط الخريطة على جوجل ماب <span class="sub">(مرة واحدة)</span></h2>
-      <div class="steps" style="margin-bottom:14px"><div class="card"><span class="e">${icon('route')}</span><h3>ليه محتاجه؟</h3><p>عشان مكانك الحقيقي (من الـ GPS) يظهر على الخريطة المرسومة ويترسم الطريق للطفل. محتاج 3 نقط على الأقل من الـ 5 (كل ما تضيف أكتر الدقة تزيد).</p></div>
-      <div class="card"><span class="e">${icon('pin')}</span><h3>إزاي؟</h3><p>دوس «دوّر عليها في جوجل ماب»، اضغط مطوّلًا على النقطة نفسها، انسخ الأرقام اللي بتظهر فوق (مثل 30.09, 31.28) والصقها هنا. الأرقام على الخريطة اللي جنبك بتوريك مكان كل نقطة.</p></div></div>
-      <div class="cal">${rows}</div>
-      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="b pri" data-act="savegeo">${icon('check')} حفظ الضبط</button><button class="b" data-act="cleargeo">${icon('undo')} مسح الضبط</button></div>
-      <p class="sub" id="calmsg" style="margin-top:10px"></p>
-    </div>
-    <div class="mapbox" id="calmap"></div>
   </div>
   <h2>${icon('settings')} البيانات</h2>
   <div class="card" style="padding:16px 20px"><p class="sub" style="line-height:1.9">لتحديث بيانات الأطفال استبدل ملف data.json من الإكسيل بحسب خطوات ملف README.</p></div>`;
 }
 function aSetup() {
-  const m = CURMAP = new ServiceMap($('#calmap'), {}); m.fitAll();
-  const upd = () => { const g = LS.get('eid.geo', null)?.pts || {}; m.showAnchors(ANCHORS.map(a => ({ x: a.x, y: a.y, on: !!g[a.id] }))); };
-  upd();
   $('#showall').onchange = e => { UI.showAll = e.target.checked; LS.set('eid.all', UI.showAll); toast(UI.showAll ? 'هيظهروا كل الأطفال' : 'هيظهر اللي حضر بس'); };
-}
-function parseLL(s) {
-  s = String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫]/g, '.');
-  const m = s.match(/(-?\d{1,3}\.\d+)\s*[,،;\s]\s*(-?\d{1,3}\.\d+)/); if (!m) return null;
-  const lat = +m[1], lng = +m[2]; if (lat < 20 || lat > 33 || lng < 24 || lng > 37) return null; return { lat, lng };
-}
-function saveGeo() {
-  const pts = {}; let bad = 0;
-  $$('.crow').forEach(r => { const v = $('input', r).value.trim(); if (!v) return; const p = parseLL(v); if (p) pts[r.dataset.a] = p; else { bad++; $('input', r).style.borderColor = 'var(--bad)'; } });
-  const n = Object.keys(pts).length, msg = $('#calmsg');
-  if (bad) { msg.textContent = 'في إحداثيات مش مفهومة (الصيغة: 30.0912, 31.2845).'; return; }
-  if (n < 3) { msg.textContent = 'محتاج 3 نقط على الأقل.'; return; }
-  const v = { ts: Date.now(), pts }; LS.set('eid.geo', v); loadGeo();
-  if (!T) { msg.textContent = 'النقط دي على خط مستقيم تقريبًا — اختار نقط متفرقة أكتر.'; return; }
-  enqueue({ t: 'cfg', k: 'geo', v }); route();
-  toast(`اتحفظ ✓ دقة الضبط حوالي ${AR(Math.round(T.rms))} متر`);
 }
 
 /* ---------- تفاصيل الطفل ---------- */
-let CURK = null, RT = { key: '' };
+let CURK = null, RT = {};
 function openKid(id) {
   const k = KM.get(id); if (!k) return; CURK = k;
   const z = zKey(k), done = isDone(k), n = ATT[k.id] || 0, g = GIFT[k.id], ph = phoneLine(k);
@@ -346,7 +318,7 @@ function openKid(id) {
     </div>
     <div style="margin-top:12px"><button class="b lg2 ${done ? 'done' : 'gold'}" data-act="gift" data-id="${k.id}">${done ? icon('check') + ' اتسلّمت — اضغط للتراجع' : icon('gift') + ' تم تسليم الهدية'}</button></div>`;
   $('#modal').hidden = false; document.body.style.overflow = 'hidden'; $('#modal .sheet').scrollTop = 0;
-  if (hasMap) setupKidMap(k); updateRoute(k);
+  if (hasMap) { setupKidMap(k); locate(true); } updateRoute(k);
 }
 function setupKidMap(k) {
   MODALMAP?.destroy(); const m = MODALMAP = new ServiceMap($('#khost'));
@@ -368,21 +340,24 @@ async function updateRoute(k) {
   if (!T || !dest) { box.innerHTML = `<div class="rinfo">${icon('nav')}<span>مكانك اتحدد (دقة ${AR(Math.round(ME.acc || 0))} م). اضبط الخريطة عشان تظهر عليها.</span></div>`; return; }
   const me = Geo.toXY(ME.lat, ME.lng), air = Geo.dist(ME.lat, ME.lng, dest.lat, dest.lng);
   m?.setMe(me, { acc: ME.acc });
-  box.innerHTML = `<div class="rinfo">${icon('route')}<span>بحسب الطريق…</span></div>`;
-  const ck = [ME.lat.toFixed(4), ME.lng.toFixed(4), k.id].join();
-  let r = RT.key === ck ? RT.r : null;
-  if (!r) { r = await osrm(ME, dest); RT = { key: ck, r }; }
+  const same = RT.id === k.id && RT.m === m;
+  let r = RT.id === k.id && Geo.dist(RT.lat, RT.lng, ME.lat, ME.lng) < 25 ? RT.r : null;
+  if (!r) {
+    if (!same) box.innerHTML = `<div class="rinfo">${icon('route')}<span>بحسب الطريق…</span></div>`;
+    const at = { lat: ME.lat, lng: ME.lng };
+    r = await osrm(at, dest); RT = { id: k.id, ...at, r, m };
+  } else RT.m = m;
   if (!CURK || CURK.id !== k.id) return;
   const far = air > 6000;
   if (r) {
     const pts = r.coords.map(([lng, lat]) => Geo.toXY(lat, lng));
     if (!far) m?.setRoute(pts);
     box.innerHTML = `<div class="rinfo">${icon('route')}<span><b>${fmtD(r.dist)}</b> · حوالي <b>${AR(Math.max(1, Math.round(r.dur / 60)))} دقيقة مشي</b>${far ? ' — إنت بعيد عن المنطقة، افتح جوجل ماب' : ''}</span></div>`;
-    if (!far) m?.fitPoints([...pts, { x: dest ? k.x : 0, y: k.y }].filter(p => isFinite(p.x)), 55, 220);
+    if (!far && !same) m?.fitPoints([...pts, { x: dest ? k.x : 0, y: k.y }].filter(p => isFinite(p.x)), 55, 220);
   } else {
     if (!far) m?.setRoute([me, { x: k.x, y: k.y }]);
     box.innerHTML = `<div class="rinfo">${icon('nav')}<span>المسافة المباشرة <b>${fmtD(air)}</b>${far ? ' — إنت بعيد عن المنطقة' : ' (خط مستقيم، مفيش اتصال بخدمة الطرق)'}</span></div>`;
-    if (!far) m?.fitPoints([me, { x: k.x, y: k.y }], 60, 220);
+    if (!far && !same) m?.fitPoints([me, { x: k.x, y: k.y }], 60, 220);
   }
 }
 async function osrm(a, b) {
@@ -407,10 +382,10 @@ function locate(force) {
   $('#loc').classList.add('on');
   WATCH = navigator.geolocation.watchPosition(p => {
     const first = !ME; ME = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
-    if (first) toast(T ? 'اتحدد مكانك ✓' : 'اتحدد مكانك — اضبط الخريطة عشان يظهر عليها');
+    if (first) toast(T ? 'اتحدد مكانك ✓' : 'اتحدد مكانك ✓');
     CURMAP?.onMe?.(); if (CURK) updateRoute(CURK);
     if (PAGE === 'list' && UI.sort === 'near' && first) route();
-  }, e => { stopLocate(); toast(e.code === 1 ? 'لازم تسمح للمتصفح بالوصول لموقعك' : 'مقدرتش أحدد موقعك'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  }, e => { if (e.code !== 1 && ME) return; stopLocate(); toast(e.code === 1 ? 'لازم تسمح للمتصفح بالوصول لموقعك' : 'مقدرتش أحدد موقعك'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
 function stopLocate() { if (WATCH != null) navigator.geolocation.clearWatch(WATCH); WATCH = null; ME = null; $('#loc').classList.remove('on'); CURMAP?.onMe?.(); if (CURK) updateRoute(CURK); }
 
@@ -457,12 +432,6 @@ document.addEventListener('click', async e => {
   else if (a === 'close') closeModal();
   else if (a === 'locate') locate(true);
   else if (a === 'copy') { try { await navigator.clipboard.writeText(CURK.addr); toast('اتنسخ العنوان ✓'); } catch { toast('مقدرتش أنسخ'); } }
-  else if (a === 'here') {
-    const row = t.closest('.crow'), inp = $('input', row);
-    navigator.geolocation.getCurrentPosition(p => { inp.value = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); toast('اتسجّل مكانك الحالي — دوس حفظ'); }, () => toast('لازم تسمح بالوصول للموقع'), { enableHighAccuracy: true, timeout: 20000 });
-  }
-  else if (a === 'savegeo') saveGeo();
-  else if (a === 'cleargeo') { LS.del('eid.geo'); loadGeo(); enqueue({ t: 'cfg', k: 'geo', v: null }); route(); toast('اتمسح الضبط'); }
 });
 $('#mx').onclick = closeModal;
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });

@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import openpyxl
 
 # ---- إعدادات الربط بجوجل شيت (نفس اللي في Apps Script) ----
-API = 'https://script.google.com/macros/s/AKfycbyy8W0KpADyXaZnFK0j8F4X5XW2efz_YGJb4bnmCvQ8txw4xTGAdNBsfYFP3F5TZzk9/exec'
+API = 'https://script.google.com/macros/s/AKfycbzgxXkV92S5zB-zSKSdP_X297KZy6GFePpKFwmVitDeUvG6NmAkjMpOtmVq9FgyfMVspQ/exec'
 KEY = 'Mina_Bra3em'
 
 # ---- تحويل إحداثيات صفحة الخريطة لإحداثيات الـ SVG (1000x700) ----
