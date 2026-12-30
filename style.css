@@ -199,6 +199,11 @@ img.av{object-fit:cover;object-position:center;background:var(--surface)}
 .mleg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:5px;vertical-align:-1px}
 .rinfo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--blue) 9%,var(--surface));border:1px solid color-mix(in srgb,var(--blue) 25%,transparent);color:var(--ink-2);font-size:13.5px;margin-bottom:12px}
 .rinfo .ic{color:var(--blue)}
+.kid-note{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}
+.kid-note label{display:block;margin-bottom:8px;font-size:13px;font-weight:700;color:var(--ink-2)}
+.kid-note textarea{width:100%;resize:vertical;min-height:82px;border:1px solid var(--line-2);border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--surface);box-sizing:border-box}
+.kid-note-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.kid-note-actions .sub{flex:1 1 180px}
 .mbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
 .note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--gold-soft);color:var(--ink-2);font-size:13.5px}
 .note .ic{color:var(--gold);margin-top:3px}

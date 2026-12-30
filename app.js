@@ -32,7 +32,7 @@ const zKey = k => String(k.zone ?? 'n');
 
 /* ---------- الحالة ---------- */
 let D = null, K = [], KM = new Map();
-let ATT = {}, GIFT = {}, CFGS = {}, SS = 'off', LASTF = 0;
+let ATT = {}, GIFT = {}, CFGS = {}, KNOTES = {}, SS = 'off', LASTF = 0;
 let Q = LS.get('eid.q', []);
 let ME = null, WATCH = null, T = null;
 const UI = { q: '', f: 'all', sort: 'zone', showAll: LS.get('eid.all', false), zone: 'all' };
@@ -56,9 +56,18 @@ async function pull() {
       const n = r.slice(2).filter(v => v === 'ح').length;
       if (n) att[r[0]] = (att[r[0]] || 0) + n;
     });
-    ATT = att; GIFT = j.gifts || {}; CFGS = j.cfg || {};
-    Q.forEach(o => { if (o.t === 'gift') { if (o.v) GIFT[o.id] = { ts: o.ts, by: o.by }; else delete GIFT[o.id]; } });
-    LS.set('eid.sh', { ATT, GIFT, CFGS, at: Date.now() });
+    const kidNotes = {};
+    (j.notes || []).forEach(n => {
+      if (!String(n.nid || '').startsWith('kidnote:')) return;
+      const id = String(n.nid).slice('kidnote:'.length);
+      if (!id) return;
+      if (!kidNotes[id] || Number(n.ts || 0) >= Number(kidNotes[id].ts || 0)) {
+        kidNotes[id] = { text: String(n.text || ''), ts: Number(n.ts || 0), date: n.date || '' };
+      }
+    });
+    ATT = att; GIFT = j.gifts || {}; CFGS = j.cfg || {}; KNOTES = kidNotes;
+    Q.forEach(o => { if (o.t === 'gift') { if (o.v) GIFT[o.id] = { ts: o.ts, by: o.by }; else delete GIFT[o.id]; } if (o.t === 'kidnote') { if (String(o.text || '').trim()) KNOTES[o.id] = { text: String(o.text).trim(), ts: o.ts, date: o.date || '' }; else delete KNOTES[o.id]; } });
+    LS.set('eid.sh', { ATT, GIFT, CFGS, KNOTES, at: Date.now() });
     SS = 'ok'; LASTF = Date.now();
   } catch (e) { console.warn('pull', e); SS = SS === 'ok' ? 'ok' : 'err'; }
   finally { clearTimeout(tm); }
@@ -79,6 +88,7 @@ async function flush() {
 function enqueue(op) {
   if (op.t === 'gift') Q = Q.filter(o => !(o.t === 'gift' && o.id === op.id));
   if (op.t === 'cfg') Q = Q.filter(o => !(o.t === 'cfg' && o.k === op.k));
+  if (op.t === 'kidnote') Q = Q.filter(o => !(o.t === 'kidnote' && o.id === op.id));
   Q.push(op); LS.set('eid.q', Q); flush();
 }
 setInterval(() => { if (D && Q.length) flush(); }, 15000);
@@ -302,11 +312,21 @@ function openKid(id) {
   const k = KM.get(id); if (!k) return; CURK = k;
   const z = zKey(k), done = isDone(k), n = ATT[k.id] || 0, g = GIFT[k.id], ph = phoneLine(k);
   const hasMap = k.x != null;
+  const sheetNote = KNOTES[k.id]?.text || '';
   $('#mc').innerHTML = `<div class="mh z${z}" style="--zc:var(--z${z})">${kidAvatar(k)}<div><h2>${esc(k.name)}</h2>
       <div class="meta"><span class="tag">${esc(k.cls)}</span>${k.year ? `<span>${esc(k.year)}</span>` : ''}<span>حضر ${AR(n)} ${n === 1 ? 'مرة' : n === 2 ? 'مرتين' : 'مرات'}</span></div></div></div>
     <div class="kv"><div><small>المنطقة</small><b>${esc(zName(z))}</b></div><div><small>العنوان</small><b>${k.addr ? esc(k.addr) : 'مفيش عنوان'}</b></div>
       ${k.notes ? `<div><small>ملاحظات</small><b>${esc(k.notes)}</b></div>` : ''}${done ? `<div><small>اتسلّمت</small><b>${new Date(g.ts || Date.now()).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}${g.by ? ' · ' + esc(g.by) : ''}</b></div>` : ''}</div>
     ${ph.length ? `<div class="phones" style="margin:0 0 6px">${ph.map(([w, n]) => `<span class="ph"><a href="tel:${n}">${icon('phone')}<span class="who">${w}</span><b>${esc(n)}</b></a><a href="${waLink(n)}" target="_blank" rel="noopener" aria-label="واتساب">${icon('chat')}</a></span>`).join('')}</div>` : ''}
+    <div class="kid-note">
+      <label for="kid-note-text">ملاحظة الطفل</label>
+      <textarea id="kid-note-text" rows="3" placeholder="اكتب ملاحظة للطفل…">${esc(sheetNote)}</textarea>
+      <div class="kid-note-actions">
+        <span class="sub">${KNOTES[k.id]?.ts ? 'آخر حفظ: ' + new Date(KNOTES[k.id].ts).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : 'اللي يتكتب هنا بيتحفظ في جوجل شيت'}</span>
+        ${sheetNote ? '<button class="b sm" data-act="delete-kid-note" data-id="' + esc(k.id) + '">' + icon('close') + ' حذف</button>' : ''}
+        <button class="b pri sm" data-act="save-kid-note" data-id="${esc(k.id)}">${icon('check')} حفظ الملاحظة</button>
+      </div>
+    </div>
     <div id="rinfo"></div>
     ${hasMap ? `<div class="mapbox" id="kmap"><div class="mctl"><button data-m="in" aria-label="تكبير">${icon('plus')}</button><button data-m="out" aria-label="تصغير">${icon('minus')}</button><button data-m="fit" aria-label="كل المنطقة">${icon('map')}</button><button data-m="me" aria-label="موقعي">${icon('locate')}</button></div><div id="khost"></div></div>
       <p class="sub" style="margin:-4px 0 10px">${k.approx ? 'مكان الدبوس تقريبي على مستوى الشارع. ' : ''}للوصول بالظبط افتح جوجل ماب من الزر تحت.</p>`
@@ -409,11 +429,25 @@ async function toggleGift(id) {
   if (!was && !by) { by = await askName(); if (!by) return; }
   const ts = Date.now();
   if (was) delete GIFT[id]; else GIFT[id] = { ts, by };
-  LS.set('eid.sh', { ATT, GIFT, CFGS, at: LASTF });
+  LS.set('eid.sh', { ATT, GIFT, CFGS, KNOTES, at: LASTF });
   enqueue({ t: 'gift', id, name: k.name, cls: k.cls, v: was ? 0 : 1, by, ts });
   toast(was ? 'اتلغى التسليم' : 'اتسجّلت: تم تسليم الهدية ✓');
   if (CURK && CURK.id === id) { const c = CURK; openKid(c.id); }
   const keepScroll = scrollY; route(); scrollTo(0, keepScroll);
+}
+
+function saveKidNote(id, text) {
+  const k = KM.get(id); if (!k) return;
+  const value = String(text || '').trim();
+  const ts = Date.now();
+  const d = new Date(ts);
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (value) KNOTES[id] = { text: value, ts, date };
+  else delete KNOTES[id];
+  LS.set('eid.sh', { ATT, GIFT, CFGS, KNOTES, at: LASTF });
+  enqueue({ t: 'kidnote', nid: 'kidnote:' + id, id, cls: k.cls, name: k.name, text: value, date, ts });
+  toast(value ? 'اتحفظت الملاحظة في جوجل شيت ✓' : 'اتحذفت الملاحظة ✓');
+  openKid(id);
 }
 
 /* ---------- الأحداث ---------- */
@@ -422,6 +456,8 @@ document.addEventListener('click', async e => {
   const a = t.dataset.act, id = t.dataset.id;
   if (a === 'detail') { e.preventDefault(); openKid(id); }
   else if (a === 'gift') toggleGift(id);
+  else if (a === 'save-kid-note') { e.preventDefault(); saveKidNote(id, $('#kid-note-text')?.value); }
+  else if (a === 'delete-kid-note') { e.preventDefault(); if (confirm('تحذف ملاحظة الطفل دي؟')) saveKidNote(id, ''); }
   else if (a === 'zone') {
     UI.zone = t.dataset.z;
     const hash = '#list/' + encodeURIComponent(UI.zone);
@@ -465,8 +501,8 @@ async function start() {
     return false;
   }
   K = D.kids; KM = new Map(K.map(k => [k.id, k]));
-  const c = LS.get('eid.sh', null); if (c) { ATT = c.ATT || {}; GIFT = c.GIFT || {}; CFGS = c.CFGS || {}; LASTF = c.at || 0; SS = 'off'; }
-  Q.forEach(o => { if (o.t === 'gift') { if (o.v) GIFT[o.id] = { ts: o.ts, by: o.by }; else delete GIFT[o.id]; } });
+  const c = LS.get('eid.sh', null); if (c) { ATT = c.ATT || {}; GIFT = c.GIFT || {}; CFGS = c.CFGS || {}; KNOTES = c.KNOTES || {}; LASTF = c.at || 0; SS = 'off'; }
+  Q.forEach(o => { if (o.t === 'gift') { if (o.v) GIFT[o.id] = { ts: o.ts, by: o.by }; else delete GIFT[o.id]; } if (o.t === 'kidnote') { if (String(o.text || '').trim()) KNOTES[o.id] = { text: String(o.text).trim(), ts: o.ts, date: o.date || '' }; else delete KNOTES[o.id]; } });
   loadGeo();
   $('.top').hidden = false; $('#tabs').hidden = false;
   buildNav(); await SMap.load();

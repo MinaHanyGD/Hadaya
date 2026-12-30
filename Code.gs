@@ -235,6 +235,32 @@ function applyOps_(ops, results) {
         }
         delete notes.ids[o.nid];
         results.push({ ok: true });
+      } else if (o.t === 'kidnote') {
+        if (!o.nid || !o.id) throw new Error('bad');
+        if (!notes) notes = loadNotes_();
+        const nid = String(o.nid).trim();
+        const last = notes.sh.getLastRow();
+        let row = -1;
+        if (last > 1) {
+          const ids = notes.sh.getRange(2, 1, last - 1, 1).getValues();
+          for (let i = 0; i < ids.length; i++) {
+            if (String(ids[i][0]).trim() === nid) { row = i + 2; break; }
+          }
+        }
+        const text = String(o.text || '').trim();
+        if (!text) {
+          if (row > 0) notes.sh.deleteRow(row);
+          delete notes.ids[nid];
+        } else {
+          const ts = Number(o.ts) || now;
+          const vals = [[nid, String(o.id).trim(), String(o.cls || ''), String(o.name || ''),
+            /^\d{4}-\d{2}-\d{2}$/.test(String(o.date)) ? o.date : today_(),
+            text, Utilities.formatDate(new Date(ts), TZ, 'yyyy-MM-dd HH:mm'), ts]];
+          if (row > 0) notes.sh.getRange(row, 1, 1, NOTE_HDR.length).setValues(vals);
+          else notes.sh.appendRow(vals[0]);
+          notes.ids[nid] = true;
+        }
+        results.push({ ok: true });
       } else if (o.t === 'gift') {
         if (!o.id) throw new Error('bad');
         if (!gifts) gifts = giftsSheet_();
